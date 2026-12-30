@@ -2,7 +2,7 @@
 // @name         m-team 馒头 列表缩略图
 // @namespace    https://github.com/xianSheng-yo/m-team-image-thumbnail/edit/main/image-thumbnail.user.js
 // @author       xianSheng-yo
-// @version      2.0.0
+// @version      2.0.1
 // @description  馒头站列表显示缩略图，鼠标移入放大预览。
 // @copyright    2025, xianSheng-yo (https://github.com/xianSheng-yo)
 // @match        https://*.m-team.cc/*
@@ -149,12 +149,12 @@
   function positionPreview(event) {
     if (!hovered) return;
     const { width, height } = preview.getBoundingClientRect();
-    const x = event.clientX + width + 10 <= innerWidth
+    const x = event.clientX + width + 10 <= innerWidth || event.clientX < innerWidth / 2
       ? event.clientX + 10 : event.clientX - width - 10;
-    const y = event.clientY + height + 10 <= innerHeight
+    const y = event.clientY + height + 10 <= innerHeight || event.clientY < innerHeight / 2
       ? event.clientY + 10 : event.clientY - height - 10;
-    preview.style.left = Math.max(0, x) + 'px';
-    preview.style.top = Math.max(0, y) + 'px';
+    preview.style.left = Math.max(0, Math.min(x, innerWidth - width)) + 'px';
+    preview.style.top = Math.max(0, Math.min(y, innerHeight - height)) + 'px';
   }
 
   document.addEventListener('pointerover', event => {
@@ -166,14 +166,18 @@
       preview = document.createElement('img');
       preview.alt = '';
       preview.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;' +
-        'height:220px;width:auto;max-height:90vh;max-width:90vw;object-fit:contain;' +
+        'object-fit:contain;' +
         'background:#141414;border-radius:4px;box-shadow:0 2px 12px #0008';
       document.body.append(preview);
     }
 
     hovered = image;
     preview.src = image.currentSrc || image.src;
-    preview.style.aspectRatio = image.naturalWidth + ' / ' + image.naturalHeight;
+    const ratio = image.naturalWidth / image.naturalHeight;
+    const targetWidth = ratio < 1 ? 420 : 720;
+    const width = Math.min(targetWidth, innerWidth * 0.9, innerHeight * 0.85 * ratio);
+    preview.style.width = width + 'px';
+    preview.style.height = width / ratio + 'px';
     preview.style.display = 'block';
     positionPreview(event);
   });
