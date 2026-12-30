@@ -2,7 +2,7 @@
 // @name         m-team 馒头 列表缩略图
 // @namespace    https://github.com/xianSheng-yo/m-team-image-thumbnail/edit/main/image-thumbnail.user.js
 // @author       xianSheng-yo
-// @version      2.0.1
+// @version      2.0.2
 // @description  馒头站列表显示缩略图，鼠标移入放大预览。
 // @copyright    2025, xianSheng-yo (https://github.com/xianSheng-yo)
 // @match        https://*.m-team.cc/*
@@ -25,6 +25,13 @@
   let frame = 0;
   let preview;
   let hovered;
+  let previewWidth;
+  let previewHeight;
+  let viewportWidth;
+  let viewportHeight;
+  let pointerX;
+  let pointerY;
+  let previewFrame = 0;
 
   function parseUrl(value) {
     try {
@@ -142,19 +149,31 @@
   }
 
   function hidePreview() {
+    if (!hovered) return;
     hovered = null;
-    if (preview) preview.style.display = 'none';
+    preview.style.display = 'none';
+    if (previewFrame) {
+      cancelAnimationFrame(previewFrame);
+      previewFrame = 0;
+    }
   }
 
-  function positionPreview(event) {
+  function positionPreview() {
+    previewFrame = 0;
+    const x = pointerX + previewWidth + 10 <= viewportWidth || pointerX < viewportWidth / 2
+      ? pointerX + 10 : pointerX - previewWidth - 10;
+    const y = pointerY + previewHeight + 10 <= viewportHeight || pointerY < viewportHeight / 2
+      ? pointerY + 10 : pointerY - previewHeight - 10;
+    const left = Math.max(0, Math.min(x, viewportWidth - previewWidth));
+    const top = Math.max(0, Math.min(y, viewportHeight - previewHeight));
+    preview.style.transform = `translate(${left}px, ${top}px)`;
+  }
+
+  function movePreview(event) {
     if (!hovered) return;
-    const { width, height } = preview.getBoundingClientRect();
-    const x = event.clientX + width + 10 <= innerWidth || event.clientX < innerWidth / 2
-      ? event.clientX + 10 : event.clientX - width - 10;
-    const y = event.clientY + height + 10 <= innerHeight || event.clientY < innerHeight / 2
-      ? event.clientY + 10 : event.clientY - height - 10;
-    preview.style.left = Math.max(0, Math.min(x, innerWidth - width)) + 'px';
-    preview.style.top = Math.max(0, Math.min(y, innerHeight - height)) + 'px';
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+    if (!previewFrame) previewFrame = requestAnimationFrame(positionPreview);
   }
 
   document.addEventListener('pointerover', event => {
@@ -165,7 +184,7 @@
     if (!preview) {
       preview = document.createElement('img');
       preview.alt = '';
-      preview.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;' +
+      preview.style.cssText = 'position:fixed;top:0;left:0;z-index:2147483647;pointer-events:none;' +
         'object-fit:contain;' +
         'background:#141414;border-radius:4px;box-shadow:0 2px 12px #0008';
       document.body.append(preview);
@@ -175,13 +194,16 @@
     preview.src = image.currentSrc || image.src;
     const ratio = image.naturalWidth / image.naturalHeight;
     const targetWidth = ratio < 1 ? 420 : 720;
-    const width = Math.min(targetWidth, innerWidth * 0.9, innerHeight * 0.85 * ratio);
-    preview.style.width = width + 'px';
-    preview.style.height = width / ratio + 'px';
+    viewportWidth = innerWidth;
+    viewportHeight = innerHeight;
+    previewWidth = Math.min(targetWidth, viewportWidth * 0.9, viewportHeight * 0.85 * ratio);
+    previewHeight = previewWidth / ratio;
+    preview.style.width = previewWidth + 'px';
+    preview.style.height = previewHeight + 'px';
+    movePreview(event);
     preview.style.display = 'block';
-    positionPreview(event);
   });
-  document.addEventListener('pointermove', positionPreview);
+  document.addEventListener('pointermove', movePreview);
   document.addEventListener('pointerout', event => {
     if (event.target === hovered) hidePreview();
   });
@@ -190,7 +212,23 @@
   window.addEventListener('blur', hidePreview);
   window.addEventListener('popstate', scheduleRender);
 
-  new MutationObserver(scheduleRender).observe(document, {
+  function affectsList(mutation) {
+    const cell = mutation.target.closest?.('td');
+    if (mutation.type === 'attributes') {
+      return mutation.target.matches('a') && Boolean(cell?.querySelector(slot));
+    }
+
+    const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
+    return nodes.some(node => {
+      if (node.nodeType !== 1 || node.matches(thumbnailSelector)) return false;
+      return node.matches(slot) || node.querySelector(slot) ||
+        (cell?.querySelector(slot) && (node.matches('a, img') || node.querySelector('a, img')));
+    });
+  }
+
+  new MutationObserver(mutations => {
+    if (mutations.some(affectsList)) scheduleRender();
+  }).observe(document, {
     childList: true,
     subtree: true,
     attributes: true,
